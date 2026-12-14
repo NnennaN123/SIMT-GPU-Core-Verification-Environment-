@@ -1,6 +1,6 @@
 # Free toolchain: Verilator (pip install verilator), Perl, Bash. No license needed.
 VERILATOR ?= verilator
-RTL_SRC   ?= ../tiny-gpu/src
+RTL_SRC   ?= tiny-gpu/src
 RTL       := build/rtl
 
 .PHONY: rtl lint clean
