@@ -1,0 +1,3 @@
+[submodule "tiny-gpu"]
+	path = tiny-gpu
+	url = https://github.com/adam-maj/tiny-gpu

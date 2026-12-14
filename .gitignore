@@ -1,0 +1,39 @@
+# ---- Simulation build output ----
+build/
+sim_build/
+obj_dir/
+*.vvp
+*.out
+
+# ---- Waveforms ----
+*.vcd
+*.fst
+*.fst.hier
+*.ghw
+*.wlf
+*.vpd
+*.fsdb
+
+# ---- Logs and test results ----
+logs/
+*.log
+results.xml
+*.xml.bak
+
+# ---- Python / cocotb ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# ---- Editors ----
+.vscode/
+.idea/
+*.swp
+*~
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+desktop.ini

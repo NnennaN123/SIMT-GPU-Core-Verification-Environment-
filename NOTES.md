@@ -1,0 +1,11 @@
+# Leads to chase (not confirmed bugs, verify each with a directed test)
+
+1. alu.sv:39 `(rs - rt < 0)`: rs and rt are unsigned 8-bit, so Verilator warns
+   the comparison is constant. matmul uses `CMP` then `BRn`. Find out what the N
+   flag does in simulation and whether a directed CMP test shows rs < rt setting N.
+2. dispatch.sv:73 and controller.sv:75,85: width truncation warnings (32-bit
+   loop var into 3-bit or 1-bit targets). Probably harmless, confirm.
+3. decoder.sv:84, fetcher.sv:39, registers.sv:84, controller.sv:69: incomplete
+   case statements. What happens on an illegal opcode? That is a coverage bin.
+4. gpu.sv:121: the program-memory controller leaves write pins unconnected
+   (read-only by design). Confirm with an assertion that it never writes.
