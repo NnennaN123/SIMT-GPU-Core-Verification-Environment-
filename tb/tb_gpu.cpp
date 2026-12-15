@@ -64,6 +64,26 @@ static void tick(Vgpu* dut, VerilatedVcdC* tfp) {
     dut->clk = 0; dut->eval(); if (tfp) tfp->dump(sim_time++);
     dut->clk = 1; dut->eval(); if (tfp) tfp->dump(sim_time++);
 }
+// Reference model: what matadd SHOULD produce, from the kernel description only.
+std::vector<uint32_t> ref_matadd(const std::vector<uint32_t>& a,
+                                 const std::vector<uint32_t>& b) {
+    if (a.size() != b.size()) { fprintf(stderr, "ref_matadd: size mismatch\n"); exit(2); }
+    std::vector<uint32_t> out(a.size());
+    for (size_t i = 0; i < a.size(); i++) {
+        out[i] = (a[i] + b[i]) & 0xFF;  // 8-bit math, like the GPU does
+    }
+    return out;
+}
+
+bool check_matadd(const std::vector<uint32_t>& expected, const MemModel& dmem, int base) { //compares each expected value with dmem.peek(base + i), prints the first mismatch, and returns bool
+    for (size_t i = 0; i < expected.size(); i++) {
+        if (expected[i] != dmem.peek(base + i)) {
+            printf("check_matadd: MISMATCH at index %zu: expected %u, got %u\n", i, expected[i], dmem.peek(base + i));
+            return false;
+        }
+    }
+    return true;
+}
 
 int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
@@ -157,6 +177,16 @@ int main(int argc, char** argv) {
     for (int a = 0; a < 24; a++) printf(" %u", dmem.peek(a));
     printf("\n");
 
+    // Scoreboard: compare the GPU's output matrix C against the reference model
+    std::vector<uint32_t> A(data.begin(), data.begin() + threads);
+    std::vector<uint32_t> B(data.begin() + threads, data.begin() + 2 * threads);
+    std::vector<uint32_t> expected = ref_matadd(A, B);
+
+    const bool ok = check_matadd(expected, dmem, 2 * threads);
+    printf("%s\n", (finished && ok) ? "PASS" : "FAIL");  
+
+
     tfp->close(); delete tfp; delete dut;
-    return finished ? 0 : 1;   // nonzero exit code = failure, so scripts can detect it
+    return (finished && ok) ? 0 : 1;   // nonzero exit code = failure, so scripts can detect it
 }
+
