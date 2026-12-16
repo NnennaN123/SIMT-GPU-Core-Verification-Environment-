@@ -243,7 +243,11 @@ int main(int argc, char** argv) {
     tests.push_back(matadd);
     tests.push_back(make_alu_test("add",      ADD, 3, 5, 8));
     tests.push_back(make_alu_test("add_wrap", ADD, 200, 100, 44));
-
+    tests.push_back(make_alu_test("sub",           SUB, 9, 4, 5));
+    tests.push_back(make_alu_test("sub_underflow", SUB, 3, 5, 254));
+    tests.push_back(make_alu_test("mul",           MUL, 6, 7, 42));
+    tests.push_back(make_alu_test("mul_wrap",      MUL, 20, 20, 144));
+    tests.push_back(make_alu_test("div",           DIV, 20, 3, 6));
 
     int passed = 0;
     for (const Test& t : tests) {

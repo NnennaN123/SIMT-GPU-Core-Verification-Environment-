@@ -9,3 +9,5 @@
    case statements. What happens on an illegal opcode? That is a coverage bin.
 4. gpu.sv:121: the program-memory controller leaves write pins unconnected
    (read-only by design). Confirm with an assertion that it never writes.
+
+5. Thread counts that aren't a multiples of THREADS_PER_BLOCK hang. scheduler.sv reads next_pc[THREADS_PER_BLOCK-1], which belongs to an idle thread slot in a partial block and stays 0.
