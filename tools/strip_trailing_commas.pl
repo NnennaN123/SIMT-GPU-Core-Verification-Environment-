@@ -17,6 +17,7 @@ for my $f (@files) {
     }
     # Strict SystemVerilog initializes a declaration inside a procedural block ONCE.
     # scheduler.sv relies on it resetting every cycle, so split it into a declaration
+    if ($ENV{FIX_SCHED}) { $txt =~ s/next_pc\[THREADS_PER_BLOCK-1\]/next_pc[0]/g; }
     # plus an assignment. See NOTES.md lead 5.
     if (basename($f) eq 'scheduler.sv') {
         $fixed += ($txt =~ s/(\n[ \t]*)reg\s+(any_lsu_waiting)\s*=\s*([^;]+);/$1reg $2;$1$2 = $3;/g);

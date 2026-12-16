@@ -34,6 +34,7 @@ public:
         for (size_t i = 0; i < words.size(); i++) mem_[i] = words[i];
     }
     uint32_t peek(size_t a) const { return mem_[a]; }
+    void poke(size_t a, uint32_t v) { mem_[a] = v; }
 
     // Called once per clock cycle. Inputs are what the DUT is driving right now.
     // Outputs (ready, rdata) go back to the DUT before the next rising edge.
@@ -76,10 +77,10 @@ std::vector<uint32_t> ref_matadd(const std::vector<uint32_t>& a,
     return out;
 }
 
-bool check_matadd(const std::vector<uint32_t>& expected, const MemModel& dmem, int base) { //compares each expected value with dmem.peek(base + i), prints the first mismatch, and returns bool
+bool check_mem(const std::vector<uint32_t>& expected, const MemModel& dmem, int base) { //compares each expected value with dmem.peek(base + i), prints the first mismatch, and returns bool
     for (size_t i = 0; i < expected.size(); i++) {
         if (expected[i] != dmem.peek(base + i)) {
-            printf("check_matadd: MISMATCH at index %zu: expected %u, got %u\n", i, expected[i], dmem.peek(base + i));
+            printf("check_mem: MISMATCH at index %zu: expected %u, got %u\n", i, expected[i], dmem.peek(base + i));
             return false;
         }
     }
@@ -99,8 +100,9 @@ bool run_test(const Test& t, uint32_t seed, int max_lat) {
     if (t.program.empty()) { printf("[FAIL] %s: empty program\n", t.name.c_str()); return false; }
     sim_time = 0;  // every test's waveform starts at time 0
 
-    Vgpu* dut = new Vgpu;
-    Verilated::traceEverOn(true);
+    VerilatedContext* ctx = new VerilatedContext;
+    ctx->traceEverOn(true);
+    Vgpu* dut = new Vgpu{ctx};
     VerilatedVcdC* tfp = new VerilatedVcdC;
     dut->trace(tfp, 99);
     std::string wave = "logs/" + t.name + ".vcd";  // one waveform file per test
@@ -109,6 +111,8 @@ bool run_test(const Test& t, uint32_t seed, int max_lat) {
     MemModel pmem(1, 0, max_lat, seed), dmem(4, 0, max_lat, seed + 1);
     pmem.load(t.program);
     dmem.load(t.data);
+
+    for (size_t i = 0; i < t.expected.size(); i++) dmem.poke(t.out_base + i, 0xAA);
 
     // Reset: every test starts from a known state
     dut->reset = 1; dut->start = 0; dut->device_control_write_enable = 0;
@@ -168,13 +172,45 @@ bool run_test(const Test& t, uint32_t seed, int max_lat) {
     }
 
     const bool finished = dut->done;
-    const bool ok = check_matadd(t.expected, dmem, t.out_base);
+    const bool ok = check_mem(t.expected, dmem, t.out_base);
 
     printf("[%s] %s (%d cycles)\n",
            (finished && ok) ? "PASS" : "FAIL", t.name.c_str(), cycles);
 
-    tfp->close(); delete tfp; delete dut;
+    tfp->close(); delete tfp; delete dut; delete ctx;
     return finished && ok;
+}
+
+enum Op { NOP=0, BRNZP=1, CMP=2, ADD=3, SUB=4, MUL=5, DIV=6, LDR=7, STR=8, CONST=9, RET=15 };
+
+uint32_t enc(int op, int rd, int rs, int rt) {
+    return (op << 12) | (rd << 8) | (rs << 4) | rt;
+}
+uint32_t enc_const(int rd, int imm) {
+    return (CONST << 12) | (rd << 8) | (imm & 0xFF);
+}
+uint32_t enc_br(int nzp, int target) { /* op 1, nzp in [11:9], target in [7:0] */
+    return (BRNZP << 12) | (nzp << 9) | (target & 0xFF);
+}
+
+
+// Builds a one-thread test: R3 = op(a, b), then store R3 at address 16.
+Test make_alu_test(const std::string& name, int op, int a, int b, uint32_t expected) {
+    Test t;
+    t.name = name;
+    t.program = {
+        enc_const(1, a),
+        enc_const(2, b),
+        enc(op, 3, 1, 2),
+        enc_const(4, 16),
+        enc(STR, 0, 4, 3),
+        enc(RET, 0, 0, 0)
+    };
+    t.data = {};                // fill in below
+    t.expected = { expected };
+    t.threads = 4;
+    t.out_base = 16;
+    return t;
 }
 
 int main(int argc, char** argv) {
@@ -203,7 +239,17 @@ int main(int argc, char** argv) {
     matadd.threads = 8;
     matadd.out_base = 16;
 
-    bool ok = run_test(matadd, seed, max_lat);
-    return ok ? 0 : 1;
+    std::vector<Test> tests;
+    tests.push_back(matadd);
+    tests.push_back(make_alu_test("add",      ADD, 3, 5, 8));
+    tests.push_back(make_alu_test("add_wrap", ADD, 200, 100, 44));
+
+
+    int passed = 0;
+    for (const Test& t : tests) {
+        if (run_test(t, seed, max_lat)) passed++;
+    }
+    printf("%d/%zu tests passed\n", passed, tests.size());
+    return passed == (int)tests.size() ? 0 : 1;
 }
 
