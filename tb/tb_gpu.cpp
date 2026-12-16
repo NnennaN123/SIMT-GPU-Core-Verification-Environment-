@@ -94,6 +94,7 @@ struct Test {
     std::vector<uint32_t> expected;
     int threads;
     int out_base;
+    bool known_issue = false;
 };
 
 bool run_test(const Test& t, uint32_t seed, int max_lat) {
@@ -173,12 +174,15 @@ bool run_test(const Test& t, uint32_t seed, int max_lat) {
 
     const bool finished = dut->done;
     const bool ok = check_mem(t.expected, dmem, t.out_base);
+    bool known_issue = false;
 
-    printf("[%s] %s (%d cycles)\n",
-           (finished && ok) ? "PASS" : "FAIL", t.name.c_str(), cycles);
+
+    const bool pass = finished && ok;
+    const char* tag = pass ? (t.known_issue ? "UNEXPECTED PASS" : "PASS") : (t.known_issue ? "KNOWN" : "FAIL");
+    printf("[%s] %s (%d cycles)\n", tag, t.name.c_str(), cycles);
 
     tfp->close(); delete tfp; delete dut; delete ctx;
-    return finished && ok;
+    return t.known_issue ? !pass : pass;   // "as expected" counts as success
 }
 
 enum Op { NOP=0, BRNZP=1, CMP=2, ADD=3, SUB=4, MUL=5, DIV=6, LDR=7, STR=8, CONST=9, RET=15 };
@@ -248,6 +252,12 @@ int main(int argc, char** argv) {
     tests.push_back(make_alu_test("mul",           MUL, 6, 7, 42));
     tests.push_back(make_alu_test("mul_wrap",      MUL, 20, 20, 144));
     tests.push_back(make_alu_test("div",           DIV, 20, 3, 6));
+    
+    Test pb = make_alu_test("partial_block", ADD, 3, 5, 8);
+    pb.threads = 1;
+    pb.known_issue = true;
+    tests.push_back(pb);
+
 
     int passed = 0;
     for (const Test& t : tests) {

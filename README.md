@@ -10,7 +10,7 @@ RTL_SRC at it. Check its license before publishing anything.
 - [ ] M1 Stock kernels run, ISA understood
 - [ ] M2 Testbench shell loads a kernel and dumps memory
 - [ ] M3 Reference model + scoreboard
-- [ ] M4 Directed tests for every instruction
+- [ ] M4 Directed tests (ALU done, memory and branch pending)
 - [ ] M5 Constrained-random generator
 - [ ] M6 Functional coverage
 - [ ] M7 Assertions + mutation kill rate

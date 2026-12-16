@@ -11,3 +11,9 @@
    (read-only by design). Confirm with an assertion that it never writes.
 
 5. Thread counts that aren't a multiples of THREADS_PER_BLOCK hang. scheduler.sv reads next_pc[THREADS_PER_BLOCK-1], which belongs to an idle thread slot in a partial block and stays 0.
+
+6. Hang on partial blocks.
+   Symptom: any thread count that is not a multiple of 4 hangs. 1, 2, 3, 5 and 7 hang. 4 and 8 pass.
+   Cause: scheduler.sv picks the next instruction from next_pc[THREADS_PER_BLOCK-1], the last thread slot. In a partial block that slot is switched off and its next_pc stays 0, so the core keeps jumping back to the start and never reaches RET.
+   Evidence: partial_block (1 thread) times out at 20,000 cycles. With FIX_SCHED=1, which reads thread 0's next_pc instead, the same test finishes in 80 cycles.
+   Status: marked known_issue in the testbench, shown as [KNOWN].
