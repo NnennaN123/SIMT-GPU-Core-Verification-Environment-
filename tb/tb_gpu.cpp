@@ -8,6 +8,7 @@
 #include <random>
 #include <vector>
 #include "Vgpu.h"
+#include <string>
 #include "verilated.h"
 #include "verilated_vcd_c.h"
 
@@ -85,43 +86,38 @@ bool check_matadd(const std::vector<uint32_t>& expected, const MemModel& dmem, i
     return true;
 }
 
-int main(int argc, char** argv) {
-    Verilated::commandArgs(argc, argv);
-    // +seed=N picks the random memory delays. Logging the seed is what makes a
-    // random failure reproducible. Never run random tests without it.
-    uint32_t seed = 1; int max_lat = 3;
-    for (int i = 1; i < argc; i++) {
-        if (sscanf(argv[i], "+seed=%u", &seed) == 1) continue;
-        sscanf(argv[i], "+maxlat=%d", &max_lat);
-    }
-    printf("seed=%u maxlat=%d\n", seed, max_lat);
+struct Test {
+    std::string name;
+    std::vector<uint32_t> program;
+    std::vector<uint32_t> data;
+    std::vector<uint32_t> expected;
+    int threads;
+    int out_base;
+};
+
+bool run_test(const Test& t, uint32_t seed, int max_lat) {
+    if (t.program.empty()) { printf("[FAIL] %s: empty program\n", t.name.c_str()); return false; }
+    sim_time = 0;  // every test's waveform starts at time 0
 
     Vgpu* dut = new Vgpu;
     Verilated::traceEverOn(true);
     VerilatedVcdC* tfp = new VerilatedVcdC;
-    dut->trace(tfp, 99); tfp->open("logs/wave.vcd");
-
-    // Stock matadd kernel, copied from tiny-gpu/test/test_matadd.py.
-    // Each word is one 16-bit instruction. A, B are 1x8 vectors in data memory.
-    std::vector<uint32_t> program = {
-        0b0101000011011110, 0b0011000000001111, 0b1001000100000000,
-        0b1001001000001000, 0b1001001100010000, 0b0011010000010000,
-        0b0111010001000000, 0b0011010100100000, 0b0111010101010000,
-        0b0011011001000101, 0b0011011100110000, 0b1000000001110110,
-        0b1111000000000000 };
-    std::vector<uint32_t> data = {0,1,2,3,4,5,6,7, 0,1,2,3,4,5,6,7};
-    const int threads = 8;
+    dut->trace(tfp, 99);
+    std::string wave = "logs/" + t.name + ".vcd";  // one waveform file per test
+    tfp->open(wave.c_str());
 
     MemModel pmem(1, 0, max_lat, seed), dmem(4, 0, max_lat, seed + 1);
-    pmem.load(program); dmem.load(data);
+    pmem.load(t.program);
+    dmem.load(t.data);
 
-    // Reset. Every real test starts from a known state.
+    // Reset: every test starts from a known state
     dut->reset = 1; dut->start = 0; dut->device_control_write_enable = 0;
     for (int i = 0; i < 3; i++) tick(dut, tfp);
     dut->reset = 0;
 
-    // Program the device control register with the thread count, then start.
-    dut->device_control_write_enable = 1; dut->device_control_data = threads;
+    // Set the thread count, then start the kernel
+    dut->device_control_write_enable = 1;
+    dut->device_control_data = t.threads;
     tick(dut, tfp);
     dut->device_control_write_enable = 0;
     dut->start = 1;
@@ -170,23 +166,44 @@ int main(int argc, char** argv) {
         dut->eval();  // let the new inputs settle before the next edge
         cycles++;
     }
+
     const bool finished = dut->done;
-    printf("%s after %d cycles\n", finished ? "DONE" : "TIMEOUT", cycles);
+    const bool ok = check_matadd(t.expected, dmem, t.out_base);
 
-    printf("data memory 0..23:");
-    for (int a = 0; a < 24; a++) printf(" %u", dmem.peek(a));
-    printf("\n");
-
-    // Scoreboard: compare the GPU's output matrix C against the reference model
-    std::vector<uint32_t> A(data.begin(), data.begin() + threads);
-    std::vector<uint32_t> B(data.begin() + threads, data.begin() + 2 * threads);
-    std::vector<uint32_t> expected = ref_matadd(A, B);
-
-    const bool ok = check_matadd(expected, dmem, 2 * threads);
-    printf("%s\n", (finished && ok) ? "PASS" : "FAIL");  
-
+    printf("[%s] %s (%d cycles)\n",
+           (finished && ok) ? "PASS" : "FAIL", t.name.c_str(), cycles);
 
     tfp->close(); delete tfp; delete dut;
-    return (finished && ok) ? 0 : 1;   // nonzero exit code = failure, so scripts can detect it
+    return finished && ok;
+}
+
+int main(int argc, char** argv) {
+    Verilated::commandArgs(argc, argv);
+    uint32_t seed = 1; int max_lat = 3;
+    for (int i = 1; i < argc; i++) {
+        if (sscanf(argv[i], "+seed=%u", &seed) == 1) continue;
+        sscanf(argv[i], "+maxlat=%d", &max_lat);
+    }
+    printf("seed=%u maxlat=%d\n", seed, max_lat);
+
+    std::vector<uint32_t> A = {0,1,2,3,4,5,6,7};
+    std::vector<uint32_t> B = {0,1,2,3,4,5,6,7};
+
+    Test matadd;
+    matadd.name = "matadd";
+    matadd.program = {
+        0b0101000011011110, 0b0011000000001111, 0b1001000100000000,
+        0b1001001000001000, 0b1001001100010000, 0b0011010000010000,
+        0b0111010001000000, 0b0011010100100000, 0b0111010101010000,
+        0b0011011001000101, 0b0011011100110000, 0b1000000001110110,
+        0b1111000000000000 };
+    matadd.data = A;
+    matadd.data.insert(matadd.data.end(), B.begin(), B.end());
+    matadd.expected = ref_matadd(A, B);
+    matadd.threads = 8;
+    matadd.out_base = 16;
+
+    bool ok = run_test(matadd, seed, max_lat);
+    return ok ? 0 : 1;
 }
 
