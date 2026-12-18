@@ -7,8 +7,10 @@
 #include <cstdlib>
 #include <random>
 #include <vector>
+#include <cassert>
 #include "Vgpu.h"
 #include <string>
+#include <cstring>
 #include "verilated.h"
 #include "verilated_vcd_c.h"
 
@@ -120,6 +122,7 @@ bool run_test(const Test& t, uint32_t seed, int max_lat) {
     for (int i = 0; i < 3; i++) tick(dut, tfp);
     dut->reset = 0;
 
+        
     // Set the thread count, then start the kernel
     dut->device_control_write_enable = 1;
     dut->device_control_data = t.threads;
@@ -241,7 +244,107 @@ Test make_branch_test(const std::string& name, int a, int b, int mask, int taken
 }
 
 
+struct RefResult { uint8_t reg[16]; };
+
+RefResult ref_run(const std::vector<uint32_t>& prog, int tid) {
+    RefResult r{};                       // all registers start at 0
+    r.reg[13] = 0;                       // blockIdx
+    r.reg[14] = 4;                       // blockDim
+    r.reg[15] = tid;                     // threadIdx
+    for (uint32_t insn : prog) {
+        int op = (insn >> 12) & 0xF;
+        int rd = (insn >> 8) & 0xF;
+        int rs = (insn >> 4) & 0xF;
+        int rt = insn & 0xF;
+        int imm = insn & 0xFF;
+        uint8_t result = 0;
+        switch (op) {
+            case CONST: result = imm; break;
+            case ADD:   result = r.reg[rs] + r.reg[rt]; break;
+            case SUB:   result = r.reg[rs] - r.reg[rt]; break;
+            case MUL:   result = r.reg[rs] * r.reg[rt]; break;
+            case DIV:
+                if (r.reg[rt] == 0) { fprintf(stderr, "ref_run: DIV by zero\n"); abort(); }
+                result = r.reg[rs] / r.reg[rt];
+                break;
+            case NOP:   continue;
+            case RET:   return r;        // stop here, like the hardware does
+            default:
+                fprintf(stderr, "ref_run: unsupported opcode %d\n", op);
+                abort();       // RET and anything else: no register change
+        }
+        if (rd < 13) r.reg[rd] = result; // R13 to R15 are read-only
+    }
+    return r;
+}
+
+Test make_random_test(uint32_t gen_seed, int n_ops) {
+    std::mt19937 rng(gen_seed);
+    auto pick = [&](int lo, int hi) { return (int)(rng() % (hi - lo + 1)) + lo; };
+    const int pool[] = {0, 1, 2, 3, 4, 5, 6, 7, 15};   // source regs: R0-R7 and the thread id
+
+    // Body: random initial values, then random ALU ops
+    std::vector<uint32_t> body;
+    for (int r = 0; r < 8; r++) body.push_back(enc_const(r, pick(0, 255)));
+
+    const int ops[] = {ADD, SUB, MUL, DIV, CONST};
+    for (int i = 0; i < n_ops; i++) {
+        int op = ops[pick(0, 4)];
+        int rd = pick(0, 7);                  // never writes R8+ or the read-only R13-R15
+        int rs = pool[pick(0, 8)];
+        int rt = pool[pick(0, 8)];
+        uint32_t insn = (op == CONST) ? enc_const(rd, pick(0, 255)) : enc(op, rd, rs, rt);
+
+        if (op == DIV) {
+            for (int tid = 0; tid < 4; tid++) {
+                RefResult r = ref_run(body, tid);
+                if (r.reg[rt] == 0) {
+                    // If any thread would divide by zero, replace insn with enc(ADD, rd, rs, rt).
+                    insn = enc(ADD, rd, rs, rt);
+                    break;
+                }
+            }
+            // If any thread would divide by zero, replace insn with enc(ADD, rd, rs, rt).
+            if (ref_run(body, 0).reg[rt] == 0 || ref_run(body, 1).reg[rt] == 0 ||
+                ref_run(body, 2).reg[rt] == 0 || ref_run(body, 3).reg[rt] == 0) {
+                insn = enc(ADD, rd, rs, rt);
+            }
+        }
+        body.push_back(insn);
+    }
+
+    // Epilogue: thread tid stores R0..R7 at addresses 16 + tid*8 + k
+    std::vector<uint32_t> prog = body;
+    prog.push_back(enc_const(11, 8));
+    prog.push_back(enc(MUL, 10, 15, 11));     // R10 = tid * 8
+    prog.push_back(enc_const(11, 16));
+    prog.push_back(enc(ADD, 10, 10, 11));     // R10 = 16 + tid*8
+    prog.push_back(enc_const(11, 1));
+    for (int k = 0; k < 8; k++) {
+        prog.push_back(enc(STR, 0, 10, k));   // memory[R10] = Rk
+        prog.push_back(enc(ADD, 10, 10, 11)); // R10 += 1
+    }
+    prog.push_back(enc(RET, 0, 0, 0));
+
+    Test t;
+    t.name = "rand_" + std::to_string(gen_seed);
+    t.threads = 4;
+    t.out_base = 16;
+    t.program = prog;
+    for (int tid = 0; tid < 4; tid++) {
+        RefResult r = ref_run(body, tid);     // the model runs the body only, never the epilogue
+        for (int k = 0; k < 8; k++) t.expected.push_back(r.reg[k]);
+    }
+    return t;
+}
+
+
 int main(int argc, char** argv) {
+
+    assert(ref_run({enc_const(1,200), enc_const(2,100), enc(ADD,3,1,2)}, 0).reg[3] == 44);
+    assert(ref_run({enc_const(1,3), enc_const(2,5), enc(SUB,3,1,2)}, 0).reg[3] == 254);
+    assert(ref_run({enc_const(15,9)}, 2).reg[15] == 2);
+
     Verilated::commandArgs(argc, argv);
     uint32_t seed = 1; int max_lat = 3;
     for (int i = 1; i < argc; i++) {
@@ -342,6 +445,11 @@ int main(int argc, char** argv) {
         if (n == "br_n_gt" || n == "br_p_gt") t.known_issue = true;
         tests.push_back(t);
     }
+
+
+    int n_random = 20;                         // default; add: if (strncmp(argv[i], "+runs=", 6) == 0) n_random = atoi(argv[i] + 6);
+    for (int i = 0; i < n_random; i++)
+        tests.push_back(make_random_test(seed * 1000 + i, 20));
 
     int passed = 0;
     for (auto& t : tests) {
