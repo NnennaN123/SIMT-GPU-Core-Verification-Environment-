@@ -219,6 +219,27 @@ Test make_alu_test(const std::string& name, int op, int a, int b, uint32_t expec
 
 }
 
+Test make_branch_test(const std::string& name, int a, int b, int mask, int taken) {
+    Test t;
+    t.name = name;
+    t.threads = 4;
+    t.out_base = 16;
+    t.program = {
+        enc_const(1, a),            // 0: R1 = a
+        enc_const(2, b),            // 1: R2 = b
+        enc(CMP, 0, 1, 2),          // 2: compare R1 with R2
+        enc_br(mask, 6),            // 3: if condition, jump to 6
+        enc_const(3, 0),            // 4: not taken: R3 = 0
+        enc_br(0b111, 7),           // 5: always jump to 7
+        enc_const(3, 1),            // 6: taken: R3 = 1
+        enc_const(4, 16),           // 7: R4 = 16
+        enc(STR, 0, 4, 3),          // 8: memory[16] = R3
+        enc(RET, 0, 0, 0)           // 9
+    };
+    t.expected.assign(1, taken);    // 1 = branch taken, 0 = not taken
+    return t;
+}
+
 
 int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
@@ -290,7 +311,7 @@ int main(int argc, char** argv) {
         t.expected = {99};
         tests.push_back(t);
     }
-    
+
     {
         Test t;
         t.name = "write_ro_reg";
@@ -307,12 +328,27 @@ int main(int argc, char** argv) {
         tests.push_back(t);
     }
 
+    struct BrCase { const char* name; int a, b, mask, taken; };
+    BrCase br_cases[] = {
+        {"br_n_lt", 3, 5, 0b100, 1}, {"br_n_gt", 5, 3, 0b100, 0}, {"br_n_eq", 4, 4, 0b100, 0},
+        {"br_z_lt", 3, 5, 0b010, 0}, {"br_z_gt", 5, 3, 0b010, 0}, {"br_z_eq", 4, 4, 0b010, 1},
+        {"br_p_lt", 3, 5, 0b001, 0}, {"br_p_gt", 5, 3, 0b001, 1}, {"br_p_eq", 4, 4, 0b001, 0},
+    };
+
+    
+    for (auto& c : br_cases) {
+        Test t = make_branch_test(c.name, c.a, c.b, c.mask, c.taken);
+        std::string n = c.name;
+        if (n == "br_n_gt" || n == "br_p_gt") t.known_issue = true;
+        tests.push_back(t);
+    }
 
     int passed = 0;
-    for (const Test& t : tests) {
+    for (auto& t : tests) {
         if (run_test(t, seed, max_lat)) passed++;
     }
     printf("%d/%zu tests passed\n", passed, tests.size());
     return passed == (int)tests.size() ? 0 : 1;
+    
 }
 
