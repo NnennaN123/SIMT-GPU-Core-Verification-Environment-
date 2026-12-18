@@ -215,7 +215,10 @@ Test make_alu_test(const std::string& name, int op, int a, int b, uint32_t expec
     t.threads = 4;
     t.out_base = 16;
     return t;
+
+
 }
+
 
 int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
@@ -257,6 +260,52 @@ int main(int argc, char** argv) {
     pb.threads = 1;
     pb.known_issue = true;
     tests.push_back(pb);
+    Test const_only;
+        const_only.name = "const_only";
+        const_only.program = {
+            enc_const(3, 77),     // R3 = 77
+            enc_const(4, 16),     // R4 = 16, the output address
+            enc(STR, 0, 4, 3),    // store R3 at the address in R4
+            enc(RET, 0, 0, 0)
+        };
+        const_only.data = {};
+        const_only.expected = { 77 };
+        const_only.threads = 4;
+        const_only.out_base = 16;
+        tests.push_back(const_only);
+
+        {
+        Test t;
+        t.name = "ldr_str";
+        t.threads = 4;
+        t.out_base = 16;
+        t.data = {99};
+        t.program = {
+            enc_const(5, 0),
+            enc(LDR, 3, 5, 0),
+            enc_const(4, 16),
+            enc(STR, 0, 4, 3),
+            enc(RET, 0, 0, 0)
+        };
+        t.expected = {99};
+        tests.push_back(t);
+    }
+    
+    {
+        Test t;
+        t.name = "write_ro_reg";
+        t.threads = 4;
+        t.out_base = 16;
+        t.program = {
+            enc_const(15, 9),
+            enc_const(4, 16),
+            enc(ADD, 4, 4, 15),
+            enc(STR, 0, 4, 15),
+            enc(RET, 0, 0, 0)
+        };
+        t.expected = {0, 1, 2, 3};
+        tests.push_back(t);
+    }
 
 
     int passed = 0;
