@@ -9,6 +9,8 @@ MAXLAT ?= 3
 .PHONY: rtl lint sim clean
 rtl:
 	perl tools/strip_trailing_commas.pl $(RTL) $(RTL_SRC)/*.sv
+regress:
+	perl tools/regress.pl 50
 
 lint: rtl
 	$(VERILATOR) --lint-only -Wno-fatal -Wno-PINMISSING -Wno-WIDTHTRUNC \
@@ -22,3 +24,4 @@ sim: rtl
 
 clean:
 	rm -rf build
+
