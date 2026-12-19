@@ -80,3 +80,9 @@ tb/tb_gpu.cpp                    testbench, reference model, tests, random gener
 tools/strip_trailing_commas.pl   patches a copy of the RTL so Verilator accepts it
 tools/regress.pl                 seed and latency regression runner
 tools/cov_report.pl              turns coverage files into
+
+
+## License
+
+MIT, for the files in this repo. tiny-gpu is a separate project and is not covered
+by this license.
