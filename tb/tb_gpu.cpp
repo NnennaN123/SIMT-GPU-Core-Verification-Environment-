@@ -456,6 +456,15 @@ int main(int argc, char** argv) {
     for (int i = 0; i < n_random; i++)
         tests.push_back(make_random_test(seed * 1000 + i, 20));
 
+
+
+    for (int n : {2, 3, 5, 7}) {
+        Test t = make_alu_test("add", ADD, 3, 5, 8);
+        t.name = "partial_block_" + std::to_string(n);
+        t.threads = n;
+        t.known_issue = true;
+        tests.push_back(t);
+    }
     int passed = 0;
     for (auto& t : tests) {
         if (run_test(t, seed, max_lat)) passed++;

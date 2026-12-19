@@ -1,6 +1,6 @@
 # Coverage report
 
-Generated 2026-12-18 from 41 test runs. Reproduce with `make coverage`.
+Generated 2026-12-18 from 45 test runs. Reproduce with `make coverage`.
 
 ## Summary
 
@@ -11,7 +11,7 @@ Generated 2026-12-18 from 41 test runs. Reproduce with `make coverage`.
 | Expression | 25 | 35 | 71.4% |
 | FSM state | 22 | 22 | 100.0% |
 | FSM transition | 8 | 10 | 80.0% |
-| Toggle | 2958 | 4796 | 61.7% |
+| Toggle | 2973 | 4796 | 62.0% |
 
 ## By file
 
@@ -19,12 +19,12 @@ Generated 2026-12-18 from 41 test runs. Reproduce with `make coverage`.
 |---|---|---|---|---|
 | alu.sv | 100.0% | 100.0% | - | 100.0% |
 | controller.sv | 88.9% | 91.7% | - | 54.1% |
-| core.sv | - | - | - | 78.9% |
-| dcr.sv | 100.0% | 100.0% | - | 27.8% |
+| core.sv | - | - | - | 79.0% |
+| dcr.sv | 100.0% | 100.0% | - | 33.3% |
 | decoder.sv | 91.7% | 100.0% | - | 100.0% |
-| dispatch.sv | 100.0% | 100.0% | - | 26.2% |
+| dispatch.sv | 100.0% | 100.0% | - | 30.0% |
 | fetcher.sv | 100.0% | 100.0% | 50.0% | 91.4% |
-| gpu.sv | 100.0% | - | - | 49.4% |
+| gpu.sv | 100.0% | - | - | 49.7% |
 | lsu.sv | 100.0% | 100.0% | - | 79.3% |
 | pc.sv | 100.0% | 100.0% | - | 89.1% |
 | registers.sv | 100.0% | 100.0% | - | 68.0% |
