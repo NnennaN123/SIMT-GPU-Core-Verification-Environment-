@@ -184,7 +184,12 @@ bool run_test(const Test& t, uint32_t seed, int max_lat) {
     const char* tag = pass ? (t.known_issue ? "UNEXPECTED PASS" : "PASS") : (t.known_issue ? "KNOWN" : "FAIL");
     printf("[%s] %s (%d cycles)\n", tag, t.name.c_str(), cycles);
 
-    tfp->close(); delete tfp; delete dut; delete ctx;
+    tfp->close(); 
+#if VM_COVERAGE
+    { std::string cf = "logs/cov_" + t.name + ".dat"; ctx->coveragep()->write(cf.c_str()); }
+#endif
+
+    delete tfp; delete dut; delete ctx;
     return t.known_issue ? !pass : pass;   // "as expected" counts as success
 }
 

@@ -22,6 +22,14 @@ sim: rtl
 	mkdir -p logs
 	./build/obj/sim +seed=$(SEED) +maxlat=$(MAXLAT)
 
+coverage: rtl
+	$(VERILATOR) --cc --exe --build --trace --coverage -Wno-fatal -Wno-lint --top-module gpu \
+	  -Mdir build/cov $(RTL)/*.sv tb/tb_gpu.cpp -o sim
+	mkdir -p logs
+	rm -f logs/cov_*.dat
+	-./build/cov/sim +seed=$(SEED) +maxlat=$(MAXLAT)
+	perl tools/cov_report.pl docs/COVERAGE.md
+
 clean:
 	rm -rf build
 
